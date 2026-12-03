@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -187,8 +188,17 @@ class OverlayService : Service() {
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3D9BFF.toInt(), 0xFF1F5FFF.toInt())).apply { cornerRadius = u(r).toFloat() }
         layoutParams = lpv(u(size), u(size))
     }
-    private fun fade(d: GradientDrawable, from: Int, to: Int) {
-        ValueAnimator.ofObject(ArgbEvaluator(), from, to).apply { duration = 300; addUpdateListener { d.setColor(it.animatedValue as Int) } }.start()
+    private val colorOf = HashMap<GradientDrawable, Int>()
+    private val anims = HashMap<GradientDrawable, ValueAnimator>()
+    private fun bgd(c: Int, r: Int = 0) = GradientDrawable().apply { setColor(c); if (r > 0) cornerRadius = u(r).toFloat(); colorOf[this] = c }
+    private fun fade(d: GradientDrawable, to: Int) {
+        anims[d]?.cancel()
+        val from = colorOf[d] ?: to
+        anims[d] = ValueAnimator.ofObject(ArgbEvaluator(), from, to).apply {
+            duration = 300
+            addUpdateListener { val c = it.animatedValue as Int; colorOf[d] = c; d.setColor(c) }
+            start()
+        }
     }
 
     // ---------- жизненный цикл ----------
@@ -196,6 +206,11 @@ class OverlayService : Service() {
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         if (mark == null) { wm = getSystemService(WINDOW_SERVICE) as WindowManager; startFg(); buildMark() }
         return START_STICKY
+    }
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        panel?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        panel = null
     }
     override fun onDestroy() {
         h.removeCallbacksAndMessages(null)
@@ -219,6 +234,8 @@ class OverlayService : Service() {
         m.addView(dotTv, lpv(W, W).apply { marginStart = dp(8); marginEnd = dp(8) }); m.addView(timeTv)
         m.pressable(); m.setOnClickListener { if (panel == null) openPanel() else closePanel() }
         markLp = owLp(W, W).apply { y = dp(14) }
+        val c0 = Calendar.getInstance()
+        timeTv.text = String.format("%02d:%02d", c0.get(Calendar.HOUR_OF_DAY), c0.get(Calendar.MINUTE))
         mark = m; applyMark(); wm.addView(m, markLp)
         dropMark()
         h.post(object : Runnable {   // часы
@@ -278,9 +295,19 @@ class OverlayService : Service() {
     }
     private fun closePanel() {
         val p = panel ?: return
+        val l = panelLp
         panel = null
+        // прячем клавиатуру, если поле ввода было в фокусе
+        p.findFocus()?.let { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(it.windowToken, 0) }
         p.animate().alpha(0f).scaleX(.2f).scaleY(.2f).setDuration(260).setInterpolator(AccelerateInterpolator()).withEndAction {
-            try { wm.removeView(p) } catch (e: Exception) { }
+            // Фикс мигания: сначала полностью гасим содержимое и окно, и только потом убираем окно
+            p.visibility = View.INVISIBLE
+            if (l != null) {
+                l.alpha = 0f
+                l.flags = l.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                try { wm.updateViewLayout(p, l) } catch (e: Exception) { }
+            }
+            p.postDelayed({ try { wm.removeView(p) } catch (e: Exception) { } }, 150)
         }.start()
     }
     private fun focusable(on: Boolean) {   // для клавиатуры окно временно становится фокусируемым
@@ -332,7 +359,7 @@ class OverlayService : Service() {
     }
 
     private fun navItem(n: Nav): View {
-        val bg = GradientDrawable().apply { setColor(if (n.id == cur) BLUE else 0x000A84FF); cornerRadius = u(12).toFloat() }
+        val bg = bgd(if (n.id == cur) BLUE else 0x000A84FF, 12)
         navBg[n.id] = bg
         val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = bg; setPadding(u(6), 0, u(6), 0); pressable(); setOnClickListener { selectNav(n) } }
         val light = ArgbEvaluator().evaluate(.3f, n.c, Color.WHITE) as Int
@@ -345,7 +372,7 @@ class OverlayService : Service() {
 
     private fun selectNav(n: Nav) {
         if (n.id == cur) return
-        fade(navBg[cur]!!, BLUE, 0x000A84FF); fade(navBg[n.id]!!, 0x000A84FF, BLUE)
+        fade(navBg[cur]!!, 0x000A84FF); fade(navBg[n.id]!!, BLUE)
         cur = n.id; sel = DATA[cur]!!.indexOfFirst { it.p != null }
         titleTv?.apply { text = n.n; alpha = 0f; animate().alpha(1f).setDuration(250).start() }
         renderContent()
@@ -373,7 +400,7 @@ class OverlayService : Service() {
         items.forEachIndexed { i, item ->
             val card = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(u(16), u(11), u(14), u(11))
-                background = GradientDrawable().apply { setColor(if (i == sel && item.p != null) SELC else SELT) }
+                background = bgd(if (i == sel && item.p != null) SELC else SELT)
                 pressable()
                 setOnClickListener { if (item.p != null && i != sel) updateSel(i, items) }
             }
@@ -392,9 +419,9 @@ class OverlayService : Service() {
     }
 
     private fun updateSel(i: Int, items: List<Item>) {
-        cardViews.getOrNull(sel)?.let { fade(it.background as GradientDrawable, SELC, SELT) }
+        cardViews.getOrNull(sel)?.let { fade(it.background as GradientDrawable, SELT) }
         sel = i
-        fade(cardViews[i].background as GradientDrawable, SELT, SELC)
+        fade(cardViews[i].background as GradientDrawable, SELC)
         setDetail(items[i].p)
     }
 
