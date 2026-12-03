@@ -175,6 +175,8 @@ class Tint(private val d: GradientDrawable, start: Int) {
         }
     }
 
+    fun snap(c: Int) { anim?.cancel(); anim = null; color = c; d.setColor(c) }
+
     fun cancel() { anim?.cancel(); anim = null }
 }
 
@@ -192,9 +194,9 @@ fun View.pressable(to: Float = 0.96f) {
 }
 
 // ===================== Векторные иконки (Path строится один раз) =====================
-class Ic(c: Context, k: Int, color: Int = Color.WHITE, stroke: Float = 1.9f) : View(c) {
+class Ic(c: Context, k: Int, color: Int = Color.WHITE, stroke: Float = 1.9f, fill: Boolean = false) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+        this.color = color; style = if (fill) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND; strokeWidth = stroke
     }
     private val path = Path()
@@ -223,6 +225,11 @@ class Ic(c: Context, k: Int, color: Int = Color.WHITE, stroke: Float = 1.9f) : V
             9 -> { a.moveTo(9f, 5f); a.lineTo(16f, 12f); a.lineTo(9f, 19f) }
             10 -> { a.moveTo(4.5f, 12.5f); a.lineTo(9.8f, 17.8f); a.lineTo(19.5f, 6.8f) }
             11 -> { a.moveTo(6f, 6f); a.lineTo(18f, 18f); a.moveTo(18f, 6f); a.lineTo(6f, 18f) }
+            12 -> { a.moveTo(7f, 16.5f); a.lineTo(7f, 11f); a.cubicTo(7f, 7.8f, 9.2f, 5.5f, 12f, 5.5f); a.cubicTo(14.8f, 5.5f, 17f, 7.8f, 17f, 11f)
+                a.lineTo(17f, 16.5f); a.moveTo(5.5f, 16.5f); a.lineTo(18.5f, 16.5f); a.moveTo(10.2f, 19.3f); a.quadTo(12f, 20.7f, 13.8f, 19.3f) }
+            13 -> { a.addArc(RectF(5f, 5.5f, 19f, 19.5f), -60f, 300f); a.moveTo(12f, 3.8f); a.lineTo(12f, 11f) }
+            14 -> { a.moveTo(8.5f, 6.2f); a.lineTo(18f, 12f); a.lineTo(8.5f, 17.8f); a.close() }
+            15 -> a.addRoundRect(RectF(7f, 7f, 17f, 17f), 2.5f, 2.5f, Path.Direction.CW)
             else -> a.addCircle(12f, 12f, 8f, Path.Direction.CW)
         }
     }

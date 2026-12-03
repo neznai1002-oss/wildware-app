@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: системный сплэш без иконки, тот же фон: интро начинается бесшовно -->
+    <style name="Theme.WildWare" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ww_bg</item>
+        <item name="android:statusBarColor">@color/ww_bg</item>
+        <item name="android:navigationBarColor">@color/ww_bg</item>
+        <item name="android:colorAccent">@color/ww_blue</item>
+        <item name="android:windowSplashScreenBackground">@color/ww_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_empty</item>
+    </style>
+</resources>
