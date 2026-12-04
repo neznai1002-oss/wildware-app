@@ -83,13 +83,15 @@ class OverlayService : Service() {
     private val cardViews = ArrayList<View>()
     private val cardTints = ArrayList<Tint>()
     private var editing: EditText? = null
-    private var etTxt: EditText? = null
-    private var etAcc: EditText? = null
+    private val fields = HashMap<String, EditText>()
+    private val etTxt: EditText? get() = fields["txt"]
+    private val etAcc: EditText? get() = fields["acc"]
+    private val liveViews = HashMap<String, TextView>()
     private var closeDrop: (() -> Unit)? = null
     private var imeRunnable: Runnable? = null
 
     // ---------- состояние UI ----------
-    private var cur = "combat"
+    private var cur = "home"
     private var sel = -1
     private val selBy = HashMap<String, Int>()
     private var markText = ""
@@ -176,6 +178,8 @@ class OverlayService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         val s = screen(); lastW = s.x; lastH = s.y
+        Bridge.listener = { onBridge() }
+        Bridge.startServer()
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
@@ -200,6 +204,8 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        Bridge.listener = null
+        Bridge.shutdown()
         h.removeCallbacksAndMessages(null)
         stopEdit()
         scaleSpring?.cancel(); markDrop?.cancel()
@@ -245,7 +251,10 @@ class OverlayService : Service() {
         pill.addView(time)
         root.addView(pill, flp(W, W))
         pill.pressable(.94f)
-        pill.setOnClickListener { togglePanel() }
+        pill.setOnClickListener {
+            // во время записи/повтора тап по плашке = Стоп
+            if (st == St.CLOSED && (Bridge.state == "rec" || Bridge.state == "play")) Bridge.send("stop") else togglePanel()
+        }
 
         markRoot = root; markPill = pill; markLogo = logo
         mName = name; mDot1 = dot1; mText = txt; mDot2 = dot2; mTime = time
@@ -271,16 +280,19 @@ class OverlayService : Service() {
             "По центру" -> { l.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; l.x = 0 }
             else -> { l.gravity = Gravity.TOP or Gravity.END; l.x = dp(4) }
         }
+        val live = when (Bridge.state) { "rec" -> "● REC · тап = стоп"; "play" -> "▶ Повтор · тап = стоп"; else -> null }
         val custom = markText.trim()
-        val showText = custom.isNotEmpty() || !markTime        // без времени и без надписи показываем версию
-        mText?.text = if (custom.isNotEmpty()) custom else "0.88 Premium"
-        fun vis(v: View?, b: Boolean) { v?.visibility = if (markOn && b) View.VISIBLE else View.GONE }
+        val showText = live != null || custom.isNotEmpty() || !markTime
+        mText?.text = live ?: if (custom.isNotEmpty()) custom else "NoomiClone"
+        mText?.setTextColor(if (live != null) REC_RED else GRAY_LIGHT)
+        val shown = markOn || live != null
+        fun vis(v: View?, b: Boolean) { v?.visibility = if (shown && b) View.VISIBLE else View.GONE }
         vis(mName, true)
         vis(mDot1, showText || markTime)
         vis(mText, showText)
         vis(mDot2, showText && markTime)
         vis(mTime, markTime)
-        pill.setPadding(dp(5), dp(5), if (markOn) dp(16) else dp(5), dp(5))
+        pill.setPadding(dp(5), dp(5), if (shown) dp(16) else dp(5), dp(5))
         markLogo?.accent = accent
         updateWindow(root, l)
     }
@@ -417,7 +429,7 @@ class OverlayService : Service() {
         navTint.values.forEach { it.cancel() }; cardTints.forEach { it.cancel() }
         navTint.clear(); navLabel.clear(); navViews.clear(); cardViews.clear(); cardTints.clear()
         holder = null; detailHost = null; titleTv = null
-        etTxt = null; etAcc = null; editing = null; closeDrop = null; imeRunnable = null
+        fields.clear(); liveViews.clear(); editing = null; closeDrop = null; imeRunnable = null
         panel = null; panelLp = null; scaleSpring = null
         st = St.CLOSED
     }
@@ -434,7 +446,7 @@ class OverlayService : Service() {
 
     private fun hitsField(e: MotionEvent): Boolean {
         val loc = IntArray(2)
-        for (f in listOfNotNull(etTxt, etAcc)) {
+        for (f in fields.values) {
             if (!f.isShown) continue
             f.getLocationOnScreen(loc)
             if (e.rawX >= loc[0] && e.rawX <= loc[0] + f.width && e.rawY >= loc[1] && e.rawY <= loc[1] + f.height) return true
@@ -513,7 +525,7 @@ class OverlayService : Service() {
         tr.addView(tv("premium", 8f, BLUE, tfSemi).apply { background = rr(0x330A84FF, 10f); setPadding(u(6), u(2), u(6), u(2)) },
             lpv(W, W).apply { marginStart = u(6) })
         txt.addView(tr)
-        txt.addView(tv("Native C++ · 0.88", 9.5f, GRAY), lpv(W, W).apply { topMargin = u(3) })
+        txt.addView(tv("NoomiClone · мод-меню", 9.5f, GRAY), lpv(W, W).apply { topMargin = u(3) })
         head.addView(txt, lpv(W, W).apply { marginStart = u(10) })
         s.addView(head, lpv(M, W).apply { bottomMargin = u(13) })
 
@@ -528,7 +540,7 @@ class OverlayService : Service() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         NAV.forEach { n -> val v = navItem(n); navViews.add(v); col.addView(v, lpv(M, u(35)).apply { bottomMargin = u(3.5f) }) }
         s.addView(col, lpv(M, 0, 1f))
-        s.addView(tv(".wild~.ware.premium", 8.5f, GRAY_DIM), lpv(W, W).apply { marginStart = u(4) })
+        s.addView(tv("noomi.mod", 8.5f, GRAY_DIM), lpv(W, W).apply { marginStart = u(4) })
         return s
     }
 
@@ -573,7 +585,7 @@ class OverlayService : Service() {
     private fun renderContent(animated: Boolean) {
         val hl = holder ?: return
         hideDropIfOpen(); closeDrop = null; stopEdit()
-        etTxt = null; etAcc = null
+        fields.clear(); liveViews.clear()
         val items = DATA[cur]!!
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
@@ -687,19 +699,25 @@ class OverlayService : Service() {
                 "tg" -> {
                     val row = rowL()
                     row.addView(tv(r.t, 12f), lpv(0, W, 1f))
-                    row.addView(Sw(this, r.on, unit) { on -> r.on = on; if (r.id == "time") { markTime = on; applyMark() } })
+                    row.addView(Sw(this, r.on, unit) { on ->
+                        r.on = on
+                        when (r.id) {
+                            "time" -> { markTime = on; applyMark() }
+                            "loop" -> Bridge.send(if (on) "loop on" else "loop off")
+                        }
+                    })
                     col.addView(row, lpv(M, u(44)))
                     col.addView(line(), lpv(M, hair))
                 }
                 "sel" -> {
-                    val opts = listOf("Слева", "По центру", "Справа")
+                    val opts = r.opts
                     val row = rowL()
                     row.addView(tv(r.t, 12f), lpv(0, W, 1f))
                     val btn = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                         background = rr(CHIP_BG, 14f); setPadding(u(11), 0, u(8), 0)
                     }
-                    val btnTv = tv(markPos, 12f)
+                    val btnTv = tv(r.v, 12f)
                     btn.addView(btnTv)
                     btn.addView(Ic(this, 8, 0xFFD1D1D6.toInt(), 2.4f), lpv(u(10), u(12)).apply { marginStart = u(5) })
                     btn.pressable(.95f)
@@ -714,8 +732,8 @@ class OverlayService : Service() {
                     val checks = ArrayList<View>()
                     var open = false
                     fun upd() {
-                        btnTv.text = markPos
-                        checks.forEachIndexed { i, c -> c.visibility = if (opts[i] == markPos) View.VISIBLE else View.INVISIBLE }
+                        btnTv.text = r.v
+                        checks.forEachIndexed { i, c -> c.visibility = if (opts[i] == r.v) View.VISIBLE else View.INVISIBLE }
                     }
                     fun hideDrop() {
                         if (!open) return
@@ -749,7 +767,7 @@ class OverlayService : Service() {
                         item.addView(tv(o, 12f), lpv(W, W).apply { marginStart = u(10) })
                         item.pressable(.97f)
                         item.setOnClickListener {
-                            markPos = o; upd(); hideDrop(); applyMark(); dropMark()
+                            r.v = o; upd(); hideDrop(); onSelect(r)
                         }
                         box.addView(item, lpv(M, u(37)))
                     }
@@ -767,9 +785,9 @@ class OverlayService : Service() {
                         inputType = if (isAcc) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
                         else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                         isSingleLine = true; maxLines = 1
-                        filters = arrayOf<InputFilter>(InputFilter.LengthFilter(if (isAcc) 7 else 24))
+                        filters = arrayOf<InputFilter>(InputFilter.LengthFilter(if (isAcc) 7 else 40))
                         setText(r.v)
-                        hint = if (isAcc) "#0A84FF" else "WildWare"
+                        hint = when (r.id) { "acc" -> "#0A84FF"; "player" -> "Player"; else -> "NoomiClone" }
                         setTextColor(Color.WHITE); setHintTextColor(0xFF6C6C70.toInt()); highlightColor = 0x660A84FF
                         typeface = tfReg; includeFontPadding = false
                         setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f * unit)
@@ -788,8 +806,35 @@ class OverlayService : Service() {
                     }
                     et.setOnEditorActionListener { _, _, _ -> stopEdit(); true }
                     et.setOnFocusChangeListener { _, f -> fieldBg.setStroke(if (f) max(1, u(1.2f)) else 0, if (f) accent else 0) }
-                    if (isAcc) etAcc = et else etTxt = et
+                    fields[r.id] = et
                     col.addView(et, lpv(M, u(31)))
+                }
+                "st" -> {
+                    val row = rowL()
+                    row.addView(tv(r.t, 12f), lpv(0, W, 1f))
+                    val v = tv("", 12f, GRAY, tfSemi)
+                    liveViews[r.id] = v
+                    row.addView(v)
+                    col.addView(row, lpv(M, u(40)))
+                    col.addView(line(), lpv(M, hair))
+                }
+                "log" -> {
+                    col.addView(tv(r.t, 10f, GRAY), lpv(W, W).apply { topMargin = u(12); bottomMargin = u(5) })
+                    val v = tv("", 9.5f, GRAY_LIGHT).apply {
+                        typeface = Typeface.MONOSPACE; background = rr(FIELD_BG, 8f)
+                        setPadding(u(8), u(7), u(8), u(7)); setLineSpacing(uf(2f), 1f); minHeight = u(60)
+                    }
+                    liveViews["log"] = v
+                    col.addView(v, lpv(M, W))
+                }
+                "act" -> {
+                    val color = when (r.id) { "rec" -> REC_RED; "play" -> GREEN; else -> LINK }
+                    val b = tv(r.t, 12f, color, tfSemi).apply {
+                        gravity = Gravity.CENTER; background = rr(FIELD_BG, 18f, STROKE_SOFT)
+                    }
+                    b.pressable(.97f)
+                    b.setOnClickListener { action(r.id) }
+                    col.addView(b, lpv(M, u(36)).apply { topMargin = u(10) })
                 }
                 else -> {
                     val b = tv(r.t, 12f, LINK, tfSemi).apply {
@@ -814,7 +859,54 @@ class OverlayService : Service() {
         hostF.addView(sv, flp(M, M))
         scrimV?.let { hostF.addView(it, flp(M, M)) }
         boxV?.let { hostF.addView(it, flp(u(185), W, Gravity.TOP or Gravity.END).apply { marginEnd = u(16) }) }
+        refreshLive()
         return hostF
+    }
+
+    // ===================== NoomiClone: действия и статус мода =====================
+    private fun action(id: String) {
+        when (id) {
+            "launch" -> Bridge.launch()
+            "detach" -> Bridge.detach()
+            "rec" -> { Bridge.send("rec"); closePanel() }          // закрываем меню, чтобы делать трюк
+            "stop" -> Bridge.send("stop")
+            "play" -> { Bridge.send("play"); closePanel() }
+            "objs" -> Bridge.send("objs")
+            "setplayer" -> {
+                val n = fields["player"]?.text?.toString()?.trim().orEmpty()
+                stopEdit()
+                if (n.isNotEmpty()) Bridge.send("player $n") else fields["player"]?.let { shake(it) }
+            }
+        }
+    }
+
+    private fun onSelect(r: Row) {
+        when (r.id) {
+            "pos" -> { markPos = r.v; applyMark(); dropMark() }
+            "speed" -> Bridge.send("speed " + r.v.removeSuffix("x"))
+            "time" -> Bridge.send("time " + r.v.removeSuffix("x"))
+        }
+    }
+
+    private fun stateText(): Pair<String, Int> = when (Bridge.state) {
+        "off" -> "Не подключено" to GRAY
+        "launching" -> "Запуск игры…" to ORANGE
+        "injecting" -> "Внедрение…" to ORANGE
+        "ready" -> (if (Bridge.frames > 0) "Готово · ${Bridge.frames} кадров" else "Готово") to GREEN
+        "rec" -> "● Идёт запись" to REC_RED
+        "play" -> "▶ Повтор" to BLUE
+        else -> Bridge.state to GRAY
+    }
+
+    private fun refreshLive() {
+        val (t, c) = stateText()
+        liveViews["status"]?.let { it.text = t; it.setTextColor(c) }
+        liveViews["log"]?.text = Bridge.logText().ifEmpty { "Пока пусто" }
+    }
+
+    private fun onBridge() {
+        refreshLive()
+        applyMark()
     }
 
     private fun applyWatermark() {

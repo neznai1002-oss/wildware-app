@@ -70,37 +70,53 @@ fun lerpColor(a: Int, b: Int, t: Float): Int {
         ch(a and 0xFF, b and 0xFF)
 }
 
-// ===================== Модель данных (только визуальные состояния) =====================
-class Row(val k: String, val t: String, var on: Boolean = false, val id: String = "", var v: String = "")
+// ===================== Модель данных =====================
+class Row(val k: String, val t: String, var on: Boolean = false, val id: String = "", var v: String = "", val opts: List<String> = emptyList())
 class Panel(val title: String, val sub: String, val rows: List<Row>)
 class Item(val t: String, val d: String, var on: Boolean = false, val arrow: Boolean = false, val p: Panel? = null)
 class Nav(val id: String, val n: String, val c: Int, val k: Int)
 
-fun tg(t: String, on: Boolean = false) = Row("tg", t, on)
+val REC_RED = 0xFFFF453A.toInt()
+val ORANGE = 0xFFFF9F0A.toInt()
 
-val AIM = Panel("Аим", "Предикт и наведение навыков", listOf(
-    tg("Наводить обычные атаки", true), tg("Наводить автоатаку"), tg("Наводить супер"), tg("Наводить гаджеты"),
-    tg("Игроки", true), tg("Существа и турели"), tg("Параметры из игры"), tg("Учитывать стены", true)))
-val NEXUS = Panel("Nexus · настройка", "Профили адаптивного уклонения", listOf(
-    tg("Профиль «Мягкий»", true), tg("Профиль «Агрессивный»"), tg("Адаптация по пингу")))
+// k: "tg" тоггл, "sel" выпадающий список, "in" поле ввода, "btn" применить водяной знак,
+//    "act" кнопка-действие, "st" строка статуса, "log" лог мода
+val CONN = Panel("Подключение", "Запуск NoomiClone и внедрение мода", listOf(
+    Row("st", "Статус", id = "status"),
+    Row("act", "🚀 Запустить игру и мод", id = "launch"),
+    Row("act", "Отключить мод", id = "detach"),
+    Row("log", "Лог", id = "log")))
+val REC = Panel("Повтор трюка", "Запиши трюк и повтори его точь-в-точь", listOf(
+    Row("st", "Статус", id = "status"),
+    Row("act", "● Начать запись", id = "rec"),
+    Row("act", "■ Стоп", id = "stop"),
+    Row("act", "▶ Повторить трюк", id = "play"),
+    Row("tg", "Повторять по кругу", id = "loop"),
+    Row("sel", "Скорость повтора", id = "speed", v = "1x", opts = listOf("0.25x", "0.5x", "1x", "1.5x", "2x"))))
+val GAME = Panel("Скорость игры", "Slow-mo для всей игры", listOf(
+    Row("sel", "Скорость", id = "time", v = "1x", opts = listOf("0.1x", "0.25x", "0.5x", "1x", "1.5x", "2x"))))
+val PLAYER = Panel("Игрок", "Какой объект записывать", listOf(
+    Row("in", "Имя объекта игрока", id = "player", v = "Player"),
+    Row("act", "Применить", id = "setplayer"),
+    Row("act", "Показать объекты сцены", id = "objs"),
+    Row("log", "Лог", id = "log")))
 val WMP = Panel("Водяной знак", "Метка открытия меню поверх игры", listOf(
-    Row("tg", "Время", true, "time"), Row("sel", "Расположение"),
+    Row("tg", "Время", true, "time"),
+    Row("sel", "Расположение", id = "pos", v = "По центру", opts = listOf("Слева", "По центру", "Справа")),
     Row("in", "Надпись", id = "txt", v = ""), Row("in", "Акцент #RRGGBB", id = "acc", v = "#0A84FF"),
     Row("btn", "Применить водяной знак")))
 val NAV = listOf(
-    Nav("home", "Home", 0xFF0A84FF.toInt(), 0), Nav("combat", "Combat", 0xFFFF453A.toInt(), 1),
-    Nav("visuals", "Visuals", 0xFFBF5AF2.toInt(), 2), Nav("auto", "Auto", 0xFF30D158.toInt(), 3),
-    Nav("system", "System", 0xFF8E8E93.toInt(), 4), Nav("config", "Config", 0xFFFF9F0A.toInt(), 5),
+    Nav("home", "Home", 0xFF0A84FF.toInt(), 0),
+    Nav("trick", "Трюки", 0xFFFF453A.toInt(), 14),
+    Nav("game", "Игра", 0xFF30D158.toInt(), 4),
+    Nav("player", "Игрок", 0xFFBF5AF2.toInt(), 2),
     Nav("hud", "HUD", 0xFF5E5CE6.toInt(), 6))
 val DATA = mapOf(
-    "home" to listOf(Item("Добро пожаловать", "Версия 0.88 · статус: активно"), Item("Обновления", "Список изменений", arrow = true)),
-    "combat" to listOf(Item("Аим", "Предикт и наведение навыков", true, p = AIM), Item("Автододж", "Прогноз снарядов и безопасные пути"),
-        Item("Nexus · настройка", "Профили адаптивного уклонения", arrow = true, p = NEXUS), Item("Килл-аура", "Команда атаки прямо в игровую очередь")),
-    "visuals" to listOf(Item("ESP", "Рамки и подписи игроков", true), Item("Линии", "Линии к целям"), Item("Радар", "Мини-карта поверх боя")),
-    "auto" to listOf(Item("Автосбор", "Подбор бонусов"), Item("Автосупер", "Активация по условию")),
-    "system" to listOf(Item("Частота кадров", "Лимит FPS", true), Item("Режим экономии", "Снижает нагрузку")),
-    "config" to listOf(Item("Сохранить конфиг", "Локальный профиль", arrow = true), Item("Загрузить конфиг", "Из списка профилей", arrow = true)),
-    "hud" to listOf(Item("FPS и координаты", "Информация поверх боя"), Item("Водяной знак", "Метка открытия меню поверх игры", true, p = WMP)))
+    "home" to listOf(Item("Подключение", "Запуск игры и мода", arrow = true, p = CONN)),
+    "trick" to listOf(Item("Повтор трюка", "Запись и воспроизведение", arrow = true, p = REC)),
+    "game" to listOf(Item("Скорость игры", "Замедление и ускорение", arrow = true, p = GAME)),
+    "player" to listOf(Item("Игрок", "Объект персонажа", arrow = true, p = PLAYER)),
+    "hud" to listOf(Item("Водяной знак", "Метка открытия меню поверх игры", true, p = WMP)))
 
 // ===================== Пружина (физика, без библиотек) =====================
 // Сохраняет скорость при прерывании, поэтому быстрые тапы не дают рывков.
